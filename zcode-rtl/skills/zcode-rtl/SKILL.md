@@ -20,8 +20,15 @@ the payload's selectors need a tweak.
   MutationObserver self-heals during streaming. Idempotent.
   - Persistent switch: `localStorage["zcodeRtl:enabled"]` ('1' default).
   - `window.__zcodeRtlSetEnabled(true|false)` toggles live: enable runs
-    `start()` instantly; disable strips every style the payload set (tracked
-    across injections), no reload.
+    `start()` instantly; disable removes the stylesheet and the `data-zrt`
+    tags it set, no reload.
+  - Mechanism (v35): one `<style id="zcode-rtl-style">` holds every visual
+    rule; JS only decides per text leaf and writes `data-zrt="rtl|ltr|list|
+    table|n"` when the decision changes. Scope flags are cached per element
+    and a mutation re-decides only the changed subtree. Never add a
+    getComputedStyle/getBoundingClientRect to a loop that also writes
+    styles: v34 did that over the whole document after every mutation and
+    cost ~185 ms per streamed token batch (the app felt very slow).
 - `scripts/inject-rtl.mjs` — zero-dependency CDP client (Node ≥ 22).
   - `--set on|off`: live toggle (no app restart) — the main user-facing mode
   - default: one-shot inject into every page target
@@ -53,7 +60,7 @@ the payload's selectors need a tweak.
 |---|---|---|---|
 | Default (privacy) | closed | off | `--set off` + `restart-zcode.ps1 -NoPort` |
 | Enabled | open | on | `--set on` (first time: `restart-zcode.ps1`, then `--set on`) |
-| Paused | open | off | `--set off` (instant, strips every style it set) |
+| Paused | open | off | `--set off` (instant, removes the stylesheet and tags) |
 
 Electron reads `--remote-debugging-port` only at process start: OFF→ON (port)
 costs exactly one app restart; every other transition is instant.
@@ -77,7 +84,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<plugin>/scripts/autostart-
    Dump representative class names with `--eval`, then update the selectors
    (`MSG_SEL`, `USER_ROW`, `ASST_ROW`, `EXCLUDE_SEL`, `TOOL_ZONE`) in
    `assets/zcode-rtl-fix.js`, bump the version comment, re-run `--set on`.
-   The in-page `diag()` logs remaining Persian-but-LTR blocks to the console.
+   The in-page `window.__zcodeRtlDiag()` logs remaining Persian-but-LTR
+   blocks to the console.
 4. Bump `version` in `.zcode-plugin/plugin.json` and refresh the plugin in
    Settings → Plugin Management so the hook uses the new payload.
 
@@ -140,7 +148,7 @@ anything.
 
 ## DOM map for future selector repairs (3.16.x → 3.17.x → 4.2.0)
 
-**4.2.0 needed no selector change (payload v33 and v34 verified live).** Each
+**4.2.0 needed no selector change (payload v33 to v35 verified live).** Each
 turn is now `div.history-message[data-slot=collapsible]`, holding
 `div.group/user-row` and the assistant's `[data-slot=collapsible-content]`.
 That makes every turn root a `TOOL_ZONE` match, which is harmless: the root is

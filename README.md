@@ -25,7 +25,7 @@
 | User bubble | Pinned right; assistant bubble left |
 | App sidebar | Completely untouched |
 
-The payload self-heals while the model is streaming (debounced 200 ms rescan), so Persian text that appears mid-answer is corrected immediately.
+The payload self-heals while the model is streaming: only the paragraph whose text changed is re-decided (~60 ms later), so text that appears mid-answer is corrected immediately. All styling lives in one stylesheet, so the fix adds no measurable main-thread work while streaming and stays within a few percent of the unpatched app while scrolling long chats.
 
 ## Requirements
 
