@@ -20,13 +20,14 @@ the payload's selectors need a tweak.
   MutationObserver self-heals during streaming. Idempotent.
   - Persistent switch: `localStorage["zcodeRtl:enabled"]` ('1' default).
   - `window.__zcodeRtlSetEnabled(true|false)` toggles live: enable runs
-    `start()` instantly; disable reloads the renderer clean (nothing
-    re-injects until the payload is evaluated again).
+    `start()` instantly; disable strips every style the payload set (tracked
+    across injections), no reload.
 - `scripts/inject-rtl.mjs` — zero-dependency CDP client (Node ≥ 22).
   - `--set on|off`: live toggle (no app restart) — the main user-facing mode
   - default: one-shot inject into every page target
   - `--watch`: keep running, inject into new targets, survive renderer reloads
-  - `--status`: port + target report
+  - `--status`: port + target report, plus whether ZCode rejects a config
+    file and whether the plugin is enabled for the current workspace
   - `--eval "<expr>"`: run JS in the page and print the result (diagnostics)
   - `--quiet` for hook use; env `ZCODE_RTL_PORT` (default 9222)
 - `hooks/hooks.json` — SessionStart hook spawns `scripts/heartbeat.mjs`
@@ -36,6 +37,12 @@ the payload's selectors need a tweak.
   RTL layer live (toggle ON with the port closed restarts ZCode once with the
   port — only while a ZCode process exists). Between toggle edges the in-page
   manual switch (`/rtl-fix off`) is respected.
+- `scripts/autostart-heartbeat.ps1`: optional logon entry
+  (`/rtl-fix autostart on|off`). The hook-spawned daemon inherits ZCode's
+  kill-on-close job object and dies with the app (seen on 4.2.0), so after a
+  restart RTL waits for the first message. A logon-started daemon is launched
+  by the shell, outside that job. It exits by itself once the plugin is no
+  longer installed.
 - `scripts/restart-zcode.ps1` — on-demand helper (auto-detects ZCode.exe):
   restart WITH the port (`/rtl-fix on` when port closed) or with `-NoPort`
   (full off). The user's shortcuts stay vanilla — no permanent flag.
@@ -46,7 +53,7 @@ the payload's selectors need a tweak.
 |---|---|---|---|
 | Default (privacy) | closed | off | `--set off` + `restart-zcode.ps1 -NoPort` |
 | Enabled | open | on | `--set on` (first time: `restart-zcode.ps1`, then `--set on`) |
-| Paused | open | off | `--set off` (instant, reload only) |
+| Paused | open | off | `--set off` (instant, strips every style it set) |
 
 Electron reads `--remote-debugging-port` only at process start: OFF→ON (port)
 costs exactly one app restart; every other transition is instant.
@@ -58,11 +65,13 @@ node "<plugin>/scripts/inject-rtl.mjs" --set on     # enable (live)
 node "<plugin>/scripts/inject-rtl.mjs" --set off    # pause (live)
 node "<plugin>/scripts/inject-rtl.mjs" --status     # port + targets
 node "<plugin>/scripts/inject-rtl.mjs" --eval "window.__zcodeRtlProcess ? 'ACTIVE' : 'ABSENT'"
+powershell -NoProfile -ExecutionPolicy Bypass -File "<plugin>/scripts/autostart-heartbeat.ps1"   # heartbeat at logon; add -Off to remove
 ```
 
 ## After a ZCode update breaks the layout
 
-1. `--status` → port open? If closed, `restart-zcode.ps1` first.
+1. `--status` → port open? If closed, `restart-zcode.ps1` first. It also says
+   whether ZCode loads the plugin for this workspace (see the next section).
 2. `--set on` (or `--eval` payload check) → payload alive?
 3. If active but visuals are wrong, the update changed class names/markup.
    Dump representative class names with `--eval`, then update the selectors
@@ -71,6 +80,23 @@ node "<plugin>/scripts/inject-rtl.mjs" --eval "window.__zcodeRtlProcess ? 'ACTIV
    The in-page `diag()` logs remaining Persian-but-LTR blocks to the console.
 4. Bump `version` in `.zcode-plugin/plugin.json` and refresh the plugin in
    Settings → Plugin Management so the hook uses the new payload.
+
+## If the plugin is enabled but never loads
+
+ZCode discards a config file that fails its schema and logs
+`config.file.invalid` in `~/.zcode/cli/log/zcode-<date>.jsonl`. The plugin is
+then enabled only in workspaces whose own `.zcode/config.json` lists it: no
+SessionStart hook fires there, and `/rtl-fix` is not available either. Seen
+on 4.2.0 with `plugins.enabled` holding a per-plugin map instead of a boolean.
+
+1. Run `node "<plugin>/scripts/inject-rtl.mjs" --status` by hand, from the
+   workspace. Its `config ...` and `plugin zcode-rtl: ...` lines say whether
+   a config file is rejected and whether the plugin is enabled here.
+2. A rejected file: make `plugins.enabled` a boolean or delete the key, and
+   keep plugin switches in `plugins.enabledPlugins`. ZCode picks the file up
+   without a restart.
+3. Not enabled: switch the plugin on in Settings > Plugin Management, then
+   start a new session.
 
 ## If RTL stays broken right after a plugin refresh (stale daemon)
 
@@ -112,7 +138,14 @@ v0.6.7 removes the whole class of bug: `heartbeat.mjs` now resolves its
 the currently installed payload, and a refresh takes effect without killing
 anything.
 
-## DOM map for future selector repairs (3.16.x → 3.17.x)
+## DOM map for future selector repairs (3.16.x → 3.17.x → 4.2.0)
+
+**4.2.0 needed no selector change (payload v33 and v34 verified live).** Each
+turn is now `div.history-message[data-slot=collapsible]`, holding
+`div.group/user-row` and the assistant's `[data-slot=collapsible-content]`.
+That makes every turn root a `TOOL_ZONE` match, which is harmless: the root is
+pinned LTR and the leaves still take the ratio rule. Sidebar project groups use
+the same collapsible slots and stay excluded through `aside`.
 
 **Rule #1: never substring-match the host name.** `"zcode"` literally contains
 `"code"`. On 3.17.1 `<body class="zcode-startup-ready">` and the transcript

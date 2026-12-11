@@ -16,10 +16,13 @@
  *   no toggle change   -> respect the in-page manual switch
  *                         (/rtl-fix off pauses until the next toggle edge)
  *
- * Spawned detached by the SessionStart hook (and by /rtl-fix). Singleton via
- * a mutex port; multiple sessions, app restarts and orphaned copies are all
- * harmless. Reads config.json every tick; talks CDP only when a transition
- * is needed (all page work is delegated to inject-rtl.mjs).
+ * Spawned detached by the SessionStart hook, by /rtl-fix, or at logon by
+ * autostart-heartbeat.ps1. Singleton via a mutex port; multiple sessions and
+ * orphaned copies are all harmless. A daemon spawned from inside ZCode
+ * inherits the app's kill-on-close job object and dies with it (seen on
+ * 4.2.0); only a logon-started one outlives the app. Reads config.json every
+ * tick; talks CDP only when a transition is needed (all page work is
+ * delegated to inject-rtl.mjs).
  *
  * Page work is delegated to the CURRENT install's scripts (resolved from
  * ~/.zcode/cli/plugins/installed_plugins.json), not to this file's own
@@ -74,6 +77,17 @@ function scriptsDir() {
   return scriptsCache.dir;
 }
 const scriptPath = (f) => join(scriptsDir(), f);
+// A logon-started daemon outlives the app, so it must not outlive the plugin
+// and keep opening the debug port for it. Unreadable record = still installed.
+function installed() {
+  try {
+    return JSON.parse(readFileSync(PLUGINS_FILE, 'utf8')).plugins.some(
+      (p) => p.name === 'zcode-rtl' || String(p.id || '').startsWith('zcode-rtl@')
+    );
+  } catch {
+    return true;
+  }
+}
 // The Plugin Management toggle writes to the WORKSPACE scope config when a
 // project is open (user-scope only when none) — watch both and AND them,
 // matching ZCode's own resolution (any scope saying false wins).
@@ -230,7 +244,21 @@ async function reconcile() {
   reconciling = false;
 }
 
+let goneSince = 0;   // first tick that saw no install record
+
 async function tick() {
+  if (!installed()) {
+    // Act on nothing while the record is missing: a refresh rewrites it.
+    if (!goneSince) {
+      goneSince = Date.now();
+      setTimeout(reconcile, 31000);
+    } else if (Date.now() - goneSince > 30000) {
+      log('plugin is not installed anymore; exiting');
+      process.exit(0);
+    }
+    return;
+  }
+  goneSince = 0;
   const enabled = readEnabled();
   if (enabled === null) return;
   const edge = lastEnabled !== null && enabled !== lastEnabled;

@@ -12,7 +12,8 @@
  *   --watch           stay alive; inject into new targets (app restarts, new
  *                     windows) and keep each CDP session open so the payload
  *                     also re-applies after renderer reloads
- *   --status          show port state and page targets; inject nothing
+ *   --status          show port state, page targets and whether ZCode is
+ *                     actually loading this plugin; inject nothing
  *   --eval "<expr>"   run a JS expression in every page target, print result
  *                     (diagnostics after an app update changed the DOM)
  *   --quiet           suppress errors when the debug port is closed (hook use)
@@ -26,7 +27,8 @@
  *
  * Port: env ZCODE_RTL_PORT, default 9222. Node >= 22 (global WebSocket+fetch).
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,6 +51,48 @@ const err = (...a) => { if (!QUIET) process.stderr.write(a.join(' ') + '\n'); };
 const log = (...a) => { if (VERBOSE) process.stderr.write(a.join(' ') + '\n'); };
 
 const isPortError = (e) => /fetch failed|ECONNREFUSED|WS |timeout/i.test(String(e.message || e));
+
+// ZCode discards a config file that fails its schema, so one bad key silently
+// disables every plugin switch in it. Mirrors readEnabled() in heartbeat.mjs.
+function pluginSwitch(file) {
+  if (!existsSync(file)) return { state: 'absent', enabled: null };
+  let plugins;
+  try {
+    plugins = JSON.parse(readFileSync(file, 'utf8')).plugins || {};
+  } catch {
+    return { state: 'rejected', enabled: null };
+  }
+  if (plugins.enabled !== undefined && typeof plugins.enabled !== 'boolean') return { state: 'rejected', enabled: null };
+  const hits = Object.entries(plugins.enabledPlugins || {}).filter(([k]) => k.startsWith('zcode-rtl@'));
+  if (plugins.enabled === false || hits.some(([, v]) => v === false)) return { state: 'ok', enabled: false };
+  return { state: 'ok', enabled: hits.length ? true : null };
+}
+
+function pluginReport() {
+  const home = homedir();
+  const scopes = [
+    ['user', join(home, '.zcode', 'cli', 'config.json')],
+    ['workspace', join(process.cwd(), '.zcode', 'config.json')],
+    ['workspace', join(process.cwd(), 'zcode.json')],
+  ];
+  const lines = [];
+  let on = null; // null: no readable config mentions the plugin
+  for (const [scope, file] of scopes) {
+    const s = pluginSwitch(file);
+    if (s.state === 'rejected') {
+      lines.push(`config ${file}: REJECTED by ZCode, so nothing in it applies (logged as config.file.invalid under ${join(home, '.zcode', 'cli', 'log')}). plugins.enabled must be a boolean; plugin switches belong in plugins.enabledPlugins`);
+      continue;
+    }
+    if (s.state === 'absent') continue;
+    if (s.enabled !== null) lines.push(`config ${file}: ${scope} scope, zcode-rtl ${s.enabled ? 'enabled' : 'disabled'}`);
+    if (s.enabled !== null && on !== false) on = s.enabled;
+  }
+  const state = on === false ? 'disabled' : on === true ? 'enabled' : 'not enabled in any config';
+  let hint = '';
+  if (on !== true) hint = '. Its SessionStart hook will not run here, so RTL will not come on by itself: enable the plugin in Settings > Plugin Management, then start a new session';
+  lines.push(`plugin zcode-rtl: ${state} for this workspace${hint}`);
+  return lines;
+}
 
 async function listTargets() {
   const res = await fetch(`${BASE}/json/list`, { signal: AbortSignal.timeout(2000) });
@@ -142,18 +186,20 @@ async function watchLoop() {
     try {
       const targets = await listTargets();
       for (const t of targets) {
-        if (sessions.has(t.targetId)) continue;
+        // /json/list names the key "id"; a second page target used to be
+        // skipped forever because undefined matched the first session.
+        if (sessions.has(t.id)) continue;
         try {
           const { ws, send } = await attach(t.webSocketDebuggerUrl);
-          sessions.set(t.targetId, ws);
-          ws.addEventListener('close', () => sessions.delete(t.targetId));
+          sessions.set(t.id, ws);
+          ws.addEventListener('close', () => sessions.delete(t.id));
           await send('Page.addScriptToEvaluateOnNewDocument', { source: payload });
           const r = await send('Runtime.evaluate', { expression: payload, returnByValue: true });
           const exc = shortExc(r);
           if (exc) err(`[zcode-rtl] payload exception in "${t.title || t.url}": ${exc}`);
           else log(`[zcode-rtl] injected: ${t.title || t.url}`);
         } catch (e) {
-          sessions.delete(t.targetId);
+          sessions.delete(t.id);
           err(`[zcode-rtl] target failed (${t.title || t.url}): ${e.message}`);
         }
       }
@@ -206,18 +252,15 @@ async function main() {
   }
 
   if (STATUS) {
-    let targets;
     try {
-      targets = await listTargets();
+      const targets = await listTargets();
+      console.log(`port ${PORT}: OPEN, ${targets.length} page target(s)`);
+      for (const t of targets) console.log(`- ${t.title || '(untitled)'}  ${String(t.url).slice(0, 80)}`);
     } catch (e) {
       console.log(`port ${PORT}: CLOSED (${e.message})`);
-      console.log(`port ${PORT}: CLOSED (default-off). Run /rtl-fix on to enable RTL — it will restart ZCode with the port via scripts/restart-zcode.ps1.`);
-      return;
+      console.log(`port ${PORT}: CLOSED (default-off). Run /rtl-fix on to enable RTL: it will restart ZCode with the port via scripts/restart-zcode.ps1.`);
     }
-    console.log(`port ${PORT}: OPEN, ${targets.length} page target(s)`);
-    for (const t of targets) {
-      console.log(`- ${t.title || '(untitled)'}  ${String(t.url).slice(0, 80)}`);
-    }
+    for (const line of pluginReport()) console.log(line);
     return;
   }
 

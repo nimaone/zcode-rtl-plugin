@@ -1,5 +1,5 @@
 ---
-description: Toggle or diagnose the Persian RTL layer in the ZCode chat UI (on/off live, always-on boot mode, status, eval, shortcut repair)
+description: Toggle or diagnose the Persian RTL layer in the ZCode chat UI (on/off live, always-on boot mode, status, eval, shortcut repair, logon autostart)
 ---
 
 Control the Persian RTL layer of the ZCode Desktop chat UI.
@@ -65,6 +65,10 @@ Pick the branch (default when arguments are empty or say "apply"/"fix" → **on*
 5. **`status`** — run `node "<S>/inject-rtl.mjs" --status` and also
    `--eval "window.__zcodeRtlProcess ? 'PAYLOAD_ACTIVE' : 'PAYLOAD_ABSENT'"`;
    report port state, targets, payload and `localStorage['zcodeRtl:enabled']`.
+   The `config ...` and `plugin zcode-rtl: ...` lines say whether ZCode
+   rejects a config file and whether the plugin is enabled for the current
+   workspace; if it is not, say plainly that RTL will not come on by itself
+   here until that is fixed and a new session is started.
 
 6. **`eval <js>`** — run `node "<S>/inject-rtl.mjs" --eval "<expression>"`
    and report the printed result. For DOM inspection after an app update, e.g.:
@@ -81,7 +85,19 @@ Pick the branch (default when arguments are empty or say "apply"/"fix" → **on*
      repair best-effort after every restart, so the elevated run is needed
      only once per machine (and again after an app update rewrites shortcuts).
 
+8. **`autostart on`**: start the heartbeat at every logon, so RTL is already
+   on when ZCode opens instead of arriving with the first message:
+   - Run: `powershell -NoProfile -ExecutionPolicy Bypass -File "<S>/autostart-heartbeat.ps1"`
+   - **`autostart off`** removes that entry again: same command with `-Off`.
+   - Report the installed/removed lines. The entry adds a shortcut to the
+     user's Startup folder and a launcher in `~/.zcode`; the launcher removes
+     both by itself once the plugin is gone.
+
 Notes for the agent:
+- `--status` printing `REJECTED by ZCode` for a config file means ZCode
+  ignores that whole file (it logs `config.file.invalid`), so the plugin
+  switches inside it do nothing. Tell the user which key to fix, then have
+  them start a new session.
 - If `--set on` reports the payload threw an exception, a ZCode update changed
   the DOM: read `assets/zcode-rtl-fix.js` next to the injector, fix the
   selectors (SKILL.md has the repair playbook + 3.16.x DOM map), retry.

@@ -55,13 +55,16 @@ Type `/rtl-fix` in the ZCode chat (the plugin ships this slash command):
 | Command | What happens |
 |---|---|
 | `/rtl-fix on` | Enables the RTL layer **live**. If the debug port is still closed (your first time), it restarts ZCode once with the port via the bundled `restart-zcode.ps1` — your session is restored — then enables it. |
-| `/rtl-fix off` | Disables the RTL layer **instantly** (the page reloads clean). The port stays open. |
+| `/rtl-fix off` | Disables the RTL layer **instantly**: every style it set is removed, no reload. The port stays open. |
 | `/rtl-fix off hard` | Also closes the debug server — back to the full privacy default (one restart). |
-| `/rtl-fix status` | Reports: port open/closed, page targets, payload state. |
+| `/rtl-fix status` | Reports: port open/closed, page targets, payload state, and whether ZCode actually loads the plugin for this workspace. |
+| `/rtl-fix autostart on` / `off` | Starts the heartbeat at every logon, or removes that entry again. See below. |
 
 Under the hood the toggle is `localStorage["zcodeRtl:enabled"]` plus an in-page switch (`window.__zcodeRtlSetEnabled(true|false)`), so it survives page reloads and needs no app restart — except the single restart that opens the port the first time.
 
 Your ZCode shortcuts are never modified. If you prefer the *always-on* style instead, you can add ` --remote-debugging-port=9222` to your ZCode shortcut's Target once — then RTL comes back automatically in every new session via the SessionStart hook.
+
+The heartbeat is normally started by that hook, so after an app restart RTL comes back with the first message you send in a new session. `/rtl-fix autostart on` starts it at logon instead, so RTL is already on when ZCode opens. That adds one shortcut to your Startup folder and a small launcher in `~/.zcode`; `/rtl-fix autostart off` removes both.
 
 ## Manual setup
 
@@ -93,6 +96,7 @@ node <plugin-folder>/scripts/inject-rtl.mjs --eval "window.__zcodeRtlProcess ? '
 | `/rtl-fix on` says `PORT_CLOSED` | Expected on first enable — the command itself runs `restart-zcode.ps1` (one restart), then re-run `/rtl-fix on` |
 | Persian still LTR right after enabling | The page may still be restoring — run `/rtl-fix on` once more or start a new message |
 | Layout broke after a ZCode update | `/rtl-fix on`; if still broken, the DOM changed — update the payload selectors (see the bundled skill) |
+| The plugin is enabled but nothing happens, and `/rtl-fix` is not even available in this project | ZCode is not loading the plugin for this workspace. Run `node <plugin-folder>/scripts/inject-rtl.mjs --status`: it reports whether ZCode rejects `~/.zcode/cli/config.json` (it then ignores every plugin switch in that file) and whether the plugin is enabled here. Fix what it reports, then start a new session. |
 | Want it gone completely | `/rtl-fix off hard` |
 
 ## License

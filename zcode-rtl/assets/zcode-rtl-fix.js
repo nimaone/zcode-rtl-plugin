@@ -1,5 +1,8 @@
 /*
- * ZCode RTL fix v33 — Persian RTL, English/code/tool blocks LTR.
+ * ZCode RTL fix v34: Persian RTL, English/code/tool blocks LTR.
+ *
+ * v34: OFF strips everything, across re-injections too. Bubble margins and
+ *   the user-row toolbar bypassed TOUCHED, and each evaluation started empty.
  *
  * v33 (user report: the email-draft fenced block and the Sources paragraph
  *   below it rendered RTL in the live chat):
@@ -162,10 +165,12 @@
  *   - sidebar (#sidebar, *sidebar*) -> COMPLETELY UNTOUCHED
  *   - debounced 200 ms rescan after streaming mutations
  */
-(function zcodeRtlFixV33() {
+(function zcodeRtlFixV34() {
   // Every element+property we set, so disable() can strip them without a
-  // page reload (v30).
-  const TOUCHED = new Map();
+  // page reload (v30). Shared across injections so OFF also clears what an
+  // earlier instance styled but the latest pass no longer touches.
+  const TOUCHED = window.__zcodeRtlTouched || new Map();
+  window.__zcodeRtlTouched = TOUCHED;
   function force(el, props) {
     if (!el || el.nodeType !== 1) return;
     let rec = TOUCHED.get(el);
@@ -500,10 +505,7 @@
         force(row, { 'justify-content': 'flex-end', 'direction': 'ltr' });
       }
       const b = bubbleOf(row);
-      if (b) {
-        b.style.setProperty('margin-left', 'auto', 'important');
-        b.style.setProperty('margin-right', '0', 'important');
-      }
+      if (b) force(b, { 'margin-left': 'auto', 'margin-right': '0' });
       // EDIT MODE (v23): while a user message is being edited the bubble is
       // replaced by an editor box that bubbleOf() cannot identify. Climb
       // from the row's textarea/contenteditable up to the row's direct
@@ -512,11 +514,10 @@
       if (field && !field.__zcodeRtlInputPinned) {
         let n = field;
         while (n && n !== row) {
-          if (n.parentElement === row) {
-            n.style.setProperty('margin-left', 'auto', 'important');
-            n.style.setProperty('margin-right', '0', 'important');
-          }
-          force(n, { 'direction': 'ltr' }); // editor chrome stays LTR; text dir is per-field
+          // editor chrome stays LTR; text dir is per-field
+          force(n, n.parentElement === row
+            ? { 'direction': 'ltr', 'margin-left': 'auto', 'margin-right': '0' }
+            : { 'direction': 'ltr' });
           n = n.parentElement;
         }
         force(field, { 'direction': 'auto', 'text-align': 'start', 'unicode-bidi': 'plaintext' });
@@ -532,10 +533,7 @@
         force(row, { 'justify-content': 'flex-start', 'direction': 'ltr' });
       }
       const b = bubbleOf(row);
-      if (b) {
-        b.style.setProperty('margin-right', 'auto', 'important');
-        b.style.setProperty('margin-left', '0', 'important');
-      }
+      if (b) force(b, { 'margin-right': 'auto', 'margin-left': '0' });
     });
   }
 
@@ -552,11 +550,10 @@
         if (cs.display.indexOf('flex') < 0 || cs.flexDirection !== 'row') return;
         // direction ltr is essential: these toolbars inherit rtl from the
         // Persian message, and in an rtl flex-row flex-end = physical LEFT.
-        d.style.setProperty('direction', 'ltr', 'important');
-        d.style.setProperty('justify-content', 'flex-end', 'important');
-        d.style.setProperty('margin-left', 'auto', 'important');
-        d.style.setProperty('margin-right', '0', 'important');
-        d.style.setProperty('align-self', 'flex-end', 'important');
+        force(d, {
+          'direction': 'ltr', 'justify-content': 'flex-end',
+          'margin-left': 'auto', 'margin-right': '0', 'align-self': 'flex-end',
+        });
       });
     });
   }
@@ -582,6 +579,7 @@
 
   function process(root) {
     root = root || document;
+    for (const el of TOUCHED.keys()) if (!el.isConnected) TOUCHED.delete(el); // else they are retained for the life of the page
     force(root.documentElement || document.documentElement, { 'direction': 'ltr' });
     force(root.body || document.body, { 'direction': 'ltr' });
     processMessages(root);
@@ -670,7 +668,7 @@
       window.__zcodeRtlObserver = obs;
     }
 
-    console.log('[ZCode RTL v33] applied. Persian RTL; tool-block chrome LTR with Persian prose RTL inside; sidebar untouched. Toggle is reload-free both ways.');
+    console.log('[ZCode RTL v34] applied. Persian RTL; tool-block chrome LTR with Persian prose RTL inside; sidebar untouched. Toggle is reload-free both ways.');
   }
 
   // v29: persistent on/off switch. '0' in localStorage disables the layer.
@@ -684,6 +682,7 @@
       try {
         for (const k of props) el.style.removeProperty(k);
         if (el.style && el.style.length === 0) el.removeAttribute('style');
+        delete el.__zcodeRtlInputPinned; // lets a later enable pin the same editor again
       } catch (e) { /* detached node — ignore */ }
     }
     TOUCHED.clear();
@@ -698,17 +697,17 @@
     try { localStorage.setItem(LS_KEY, v ? '1' : '0'); } catch (e) { /* storage blocked */ }
     if (v) {
       if (!window.__zcodeRtlObserver) start();
-      console.log('[ZCode RTL v33] enabled.');
+      console.log('[ZCode RTL v34] enabled.');
     } else {
       try { stripAll(); } catch (e) { /* nothing touched */ }
       stopObserver();
       window.__zcodeRtlProcess = null;
-      console.log('[ZCode RTL v33] disabled — styles stripped, no reload.');
+      console.log('[ZCode RTL v34] disabled: styles stripped, no reload.');
     }
   };
 
   if (!rtlEnabled()) {
-    console.log('[ZCode RTL v33] disabled (localStorage zcodeRtl:enabled=0). Enable with window.__zcodeRtlSetEnabled(true) or /rtl-fix on.');
+    console.log('[ZCode RTL v34] disabled (localStorage zcodeRtl:enabled=0). Enable with window.__zcodeRtlSetEnabled(true) or /rtl-fix on.');
     return;
   }
 
