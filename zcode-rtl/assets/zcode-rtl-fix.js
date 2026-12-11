@@ -221,9 +221,12 @@
     '[data-zrt="table"]{direction:rtl!important;text-align:right!important;unicode-bidi:embed!important;overflow-wrap:break-word!important}',
     '[data-zrt="n"]{text-align:start!important;unicode-bidi:plaintext!important}',
     // Tables: FULLY RTL and fitted to their pane (first column at the RIGHT).
-    'table:not(aside table,aside *){direction:rtl!important;text-align:right!important;unicode-bidi:embed!important;' +
-      'overflow-wrap:break-word!important;width:100%!important;min-width:0!important;table-layout:auto!important;white-space:normal!important}',
-    'td:not(aside *),th:not(aside *){white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important}',
+    // Cells need the rule too: the app sets text-align:left on th, which
+    // beats inheriting from the table.
+    'table:not(aside table,aside *),th:not(aside *),td:not(aside *){direction:rtl!important;text-align:right!important;unicode-bidi:embed!important;' +
+      'overflow-wrap:break-word!important}',
+    'table:not(aside table,aside *){width:100%!important;min-width:0!important;table-layout:auto!important;white-space:normal!important}',
+    'th:not(aside *),td:not(aside *){white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important}',
     // Edit/copy toolbar under the user bubble, and the edit-mode box: LTR chrome pinned right.
     '[class*="user-row" i] div:has(> button){direction:ltr!important;justify-content:flex-end!important;' +
       'margin-left:auto!important;margin-right:0!important;align-self:flex-end!important}',
