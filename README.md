@@ -27,6 +27,20 @@
 
 The payload self-heals while the model is streaming: only the paragraph whose text changed is re-decided (~60 ms later), so text that appears mid-answer is corrected immediately. All styling lives in one stylesheet, so the fix adds no measurable main-thread work while streaming and stays within a few percent of the unpatched app while scrolling long chats.
 
+### Performance (v0.6.11)
+
+Up to v0.6.10 the payload re-ran a full-document pass 200 ms after every DOM change and read layout after each style it wrote, which made ZCode feel slow while the plugin was active: scrolling long chats, switching between chats and streaming answers all stuttered. v0.6.11 keeps the same rules but applies them through one stylesheet and re-decides only what changed.
+
+Measured on ZCode 4.2.0, main-thread time blocked (long tasks):
+
+| Scenario | v0.6.10 | v0.6.11 | Plugin off |
+|---|---|---|---|
+| One full pass over the open chat | 185 to 250 ms | 5 ms | n/a |
+| 3 s of streaming answer | 1705 ms | 0 ms | 0 ms |
+| 4 s of scrolling a long chat | 2900 to 3200 ms | 1580 to 1740 ms | 1545 ms |
+
+So a pass is about 40x cheaper, streaming costs nothing extra, and scrolling is back to the speed of ZCode without the plugin (the remaining ~1.5 s in the last row is the app's own virtualization).
+
 ## Requirements
 
 - **ZCode Desktop** (Windows instructions below; the injector itself also works on macOS/Linux — see [Manual setup](#manual-setup))
